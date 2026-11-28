@@ -14,6 +14,8 @@ const gauge = atom({ plugin: 'context-gauge', key: 'gauge' } as const, {
   hostId: null,
   peerName: null,
   bridgeId: null,
+  cloudId: null,
+  sessionId: null,
 } as Gauge)
 
 const label = (g: Gauge): string | null => {
@@ -35,6 +37,13 @@ const label = (g: Gauge): string | null => {
 const hostOf = (g: Gauge): string | null => g.hostId ?? null
 const peerOf = (g: Gauge): string | null => g.peerName ?? null
 const bridgeOf = (g: Gauge): string | null => g.bridgeId ?? null
+const cloudOf = (g: Gauge): string | null => g.cloudId ?? null
+const sessionOf = (g: Gauge): string | null => g.sessionId ?? null
+
+// A cloud session (claude.ai/code) gets its id as `cse_…`; claude.ai, the Claude app and
+// send_message address it as `session_…`, the same id with the other prefix.
+const cloudIdOf = (raw: string | undefined): string | null =>
+  raw === undefined || raw === '' ? null : raw.replace(/^cse_/, 'session_')
 
 type Entry = { pid?: number; sessionId?: string; hostSessionId?: string; name?: string; bridgeSessionId?: string }
 
@@ -52,8 +61,9 @@ const parse = (text: string): Entry | null => {
 // Ours is found by pid, else by session or host id; null when none is found.
 const readEntry = async ($: EngineInterface, hostId: string | null): Promise<Entry | null> => {
   try {
+    // USERPROFILE on Windows, HOME on Linux and macOS (a cloud session's container among them)
     const config = await $.env.get('CLAUDE_CONFIG_DIR')
-    const home = await $.env.get('USERPROFILE')
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
     const root = config ?? (home === undefined ? null : `${home}/.claude`)
     if (root === null) {
       return null
@@ -101,9 +111,13 @@ export const register: Register = on => {
     const now = await $.clock.now()
     // Claude Desktop hands the process its sidebar id; the terminal sets none
     const hostId = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')) ?? null
+    // a cloud session has no desktop id and no Remote Control, but an id of its own
+    const cloudId = cloudIdOf(await $.env.get('CLAUDE_CODE_REMOTE_SESSION_ID'))
+    // the Claude Code session id (`claude --resume <id>`), local and cloud alike; a /clear starts a new one
+    const sessionId = await $.session.id()
     const entry = await readEntry($, hostId)
     const { context } = await $.session.usage()
-    await update($, gauge, g => ({ ...g, percent: context.percent ?? g.percent, now, hostId, ...fromRegistry(entry, g) }))
+    await update($, gauge, g => ({ ...g, percent: context.percent ?? g.percent, now, hostId, cloudId, sessionId, ...fromRegistry(entry, g) }))
 
     // one tick a minute moves the countdown and catches a renamed session or a Remote Control switch
     $.clock.every(60000, async () => {
@@ -143,15 +157,18 @@ export const register: Register = on => {
   })
 
   // the apps do not draw that footer label: dim lines above the prompt, at the left
-  // the desktop session id, the live peer name and the Remote Control id under it, at the right the gauge
+  // every id the session has, each on its own line: the desktop id, the Claude Code session id,
+  // the peer name, the Remote Control id and the cloud session id; at the right the gauge
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const g = await read($, gauge)
     const text = label(g)
     const id = hostOf(g)
     const peer = peerOf(g)
     const bridge = bridgeOf(g)
+    const cloud = cloudOf(g)
+    const session = sessionOf(g)
 
-    if ((text === null && id === null && peer === null && bridge === null) || e.surface === 'terminal' || e.props.hasSurvey) {
+    if ((text === null && id === null && peer === null && bridge === null && cloud === null && session === null) || e.surface === 'terminal' || e.props.hasSurvey) {
       return next(e)
     }
 
@@ -161,8 +178,10 @@ export const register: Register = on => {
       <Box justifyContent="space-between">
         <Box flexDirection="column">
           {id === null ? null : <Text dimColor>{id}</Text>}
+          {session === null ? null : <Text dimColor>{`Session: ${session}`}</Text>}
           {peer === null ? null : <Text dimColor>{`ListAgents: ${peer}`}</Text>}
           {bridge === null ? null : <Text dimColor>{`Remote: ${bridge}`}</Text>}
+          {cloud === null || cloud === bridge ? null : <Text dimColor>{`Cloud: ${cloud}`}</Text>}
         </Box>
         <Text dimColor>{text ?? ''}</Text>
       </Box>

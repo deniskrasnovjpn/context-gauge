@@ -24,7 +24,7 @@ const DIR = `${HOME}\\.claude\\sessions`
 type Body = Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>
 type On = Parameters<Body>[1]
 
-const engine = (on: On, env: Record<string, string>, files: Record<string, string>) => {
+const engine = (on: On, env: Record<string, string>, files: Record<string, string>, dir = DIR) => {
   on('env.get', (_, e: { name: string }) => ({ value: env[e.name] }))
   on('session.id', () => ({ value: SESSION }))
   on('fs.read', (_, e: { path: string }) => {
@@ -36,7 +36,7 @@ const engine = (on: On, env: Record<string, string>, files: Record<string, strin
   })
   on('fs.list', () => ({
     value: Object.keys(files).map(path => ({
-      name: path.slice(DIR.length + 1),
+      name: path.slice(dir.length + 1),
       kind: 'file',
       size: 1,
       mtimeMs: 0,
@@ -62,6 +62,7 @@ test('the app band shows the desktop id with the peer name under it, found by pi
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: HOST }))?.text).toBe(HOST)
+  expect((await ui.find({ type: 'Text', text: `Session: ${SESSION}` }))?.text).toBe(`Session: ${SESSION}`)
   expect((await ui.find({ type: 'Text', text: 'ListAgents: my-project-c9' }))?.text).toBe('ListAgents: my-project-c9')
   expect((await ui.find({ type: 'Text', text: `Remote: ${BRIDGE}` }))?.text).toBe(`Remote: ${BRIDGE}`)
   expect(await ui.find({ type: 'Text', text: /someone-else/ })).toBeFalsy()
@@ -94,6 +95,30 @@ test('outside the desktop app with no registry the gauge stays alone', async ($,
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^local_/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /^Cloud: / })).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: /ctx 42%/ }))?.text).toBe('ctx 42%')
+  await ui.unmount()
+})
+
+// a cloud session (claude.ai/code): Linux, HOME and no USERPROFILE, no desktop id, no Remote Control
+const LINUX_DIR = '/root/.claude/sessions'
+
+test('a cloud session shows its session id, peer name and cloud id, the registry found through HOME', async ($, on) => {
+  engine(
+    on,
+    { HOME: '/root', CLAUDE_PID: '105', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_01ExampleCloudId' },
+    {
+      [`${LINUX_DIR}/105.json`]: JSON.stringify({ pid: 105, sessionId: SESSION, name: 'test-89' }),
+    },
+    LINUX_DIR,
+  )
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^local_/ })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: `Session: ${SESSION}` }))?.text).toBe(`Session: ${SESSION}`)
+  expect((await ui.find({ type: 'Text', text: 'ListAgents: test-89' }))?.text).toBe('ListAgents: test-89')
+  expect(await ui.find({ type: 'Text', text: /^Remote: / })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: 'Cloud: session_01ExampleCloudId' }))?.text).toBe('Cloud: session_01ExampleCloudId')
   await ui.unmount()
 })

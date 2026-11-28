@@ -1,7 +1,7 @@
 {
   "name": "context-gauge",
-  "version": "0.6.0",
-  "description": "Quiet footer label: context window fill and minutes until the prompt cache goes cold, plus the Claude Desktop session id (local_<uuid>) at the left with the live peer name and the Remote Control id (session_01…) under it",
+  "version": "0.7.0",
+  "description": "Quiet footer label: context window fill and minutes until the prompt cache goes cold, plus every id the session has, local or cloud: the Claude Desktop id (local_<uuid>), the Claude Code session id, the live peer name, the Remote Control id and the cloud session id (session_01…)",
   "author": {
     "name": "deniskrasnovjpn"
   },

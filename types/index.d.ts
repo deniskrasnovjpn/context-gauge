@@ -25,6 +25,19 @@ export type Gauge = {
    * Control is off. It comes and goes as Remote Control is switched, so it is re-read.
    */
   bridgeId?: string | null
+  /**
+   * A cloud session's id (`session_01…`), what claude.ai, the Claude app and
+   * send_message address it by, from `CLAUDE_CODE_REMOTE_SESSION_ID` with its
+   * `cse_` prefix turned into `session_`; null outside a cloud session. It does
+   * not change while the session runs, so `session.start` reads it once.
+   */
+  cloudId?: string | null
+  /**
+   * The Claude Code session id (a uuid), what `claude --resume <id>` takes and
+   * the transcript file is named by, from `$.session.id()`; local and cloud
+   * alike. A `/clear` starts a new one, and `session.start` reads it again.
+   */
+  sessionId?: string | null
 }
 
 declare module 'claude-code' {
